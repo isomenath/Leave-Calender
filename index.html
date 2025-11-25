@@ -1,0 +1,716 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Leave Calendar</title>
+
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+<style>
+    :root{--bg:#0f1724;--card:#0b1220;--accent:#7c3aed;--muted:#9aa4b2;--danger:#ef4444;--success:#10b981}
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial;color:#e6eef6;background:#071022}
+    
+    /* Restored Main App Container (Removed Logo-related positioning) */
+    .app{
+      max-width:980px;
+      margin:36px auto;
+      padding:20px;
+      background:rgba(255,255,255,0.02);
+      border-radius:12px;
+      box-shadow:0 6px 30px rgba(2,6,23,0.6);
+      /* position: relative removed */
+    }
+
+    header{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:18px}
+    h1{font-size:20px;margin:0}
+    .controls{display:flex;gap:8px;align-items:center}
+    .btn{background:var(--accent);border:none;color:white;padding:8px 12px;border-radius:8px;cursor:pointer;font-weight:600}
+    .btn.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06)}
+    .calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+    .weekday{padding:8px 6px;text-align:center;font-size:12px;font-weight: bold;color:var(--muted)}
+    .day{min-height:84px;padding:8px;border-radius:10px;background:rgba(255,255,255,0.03);cursor:pointer;position:relative}
+
+    .day:not(.out):hover {
+        background: rgba(255, 255, 255, 0.1) !important; 
+        border: 1px solid var(--accent); 
+    }
+
+    .day.out{opacity:0.25}
+    .date{font-weight:700}
+    
+    /* Style for the employee leave count */
+    .leave-count {
+        font-size: 13px;
+        color: var(--muted); 
+        margin-top: 4px;
+        margin-bottom: 4px;
+        font-weight: bold;
+        text-align: left;
+    }
+
+    /* HIDE: Employee names/badges as requested */
+    .badges, .badge { display: none; }
+
+    /* Current Date Glowing Style */
+    .day.today {
+        background-color: var(--accent) !important; 
+        color: white; 
+        font-weight: bold;
+        border: 2px solid white;
+        box-shadow: 0 0 10px var(--accent), 0 0 20px var(--accent), 0 0 30px rgba(255, 255, 255, 0.4);
+        position: relative;
+        z-index: 10; 
+        transform: scale(1.05);
+    }
+
+    /* Today + Leave combination style */
+    .day.today.has-leave {
+        background-color: #E27959 !important; 
+        box-shadow: 0 0 10px #f7a300, 0 0 20px #f7a300, 0 0 30px rgba(255, 255, 255, 0.4);
+    }
+    
+    .has-leave{background:rgba(124,58,237,0.22)!important;border:1px solid rgba(124,58,237,0.5)!important;}
+    .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;z-index:20}
+    .modal{background:#0b1220;padding:20px;border-radius:12px;max-width:420px;width:100%}
+    .list{max-height:200px;overflow:auto;margin:12px 0;display:flex;flex-direction:column;gap:8px}
+    .person-row{display:flex;justify-content:space-between;padding:8px;border-radius:8px;background:rgba(255,255,255,0.05)}
+    .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+    input[type="text"]{width:100%;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:inherit}
+    .autocomplete-input {
+      width: 100%;
+      padding: 8px;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.2);
+      background: #0b1220;
+      color: white;
+    }
+
+    .autocomplete-dropdown {
+      position: relative;
+      max-height: 180px;
+      overflow-y: auto;
+      background: #1a2233;
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 6px;
+      margin-top: 4px;
+    }
+
+    .autocomplete-item {
+      padding: 8px;
+      cursor: pointer;
+    }
+
+    .autocomplete-item:hover {
+      background: rgba(255,255,255,0.1);
+    }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Leave Calendar Patel G Tech</h1>
+    <div class="controls">
+      <button class="btn ghost" id="prev">←</button>
+      <div id="monthTitle" style="min-width:120px;text-align:center;font-weight:600"></div>
+      <button class="btn ghost" id="next">→</button>
+      <button class="btn" id="todayBtn">Today</button>
+    </div>
+  </header>
+
+  <div class="calendar" id="calendar"></div>
+</div>
+
+<div id="modalRoot" style="display:none"></div>
+
+
+<script>
+
+// MASTER EMPLOYEE LIST (Autocomplete)
+const EMPLOYEES = [
+"PGT00148_Swaranjle Srivastava",
+"PGT00119_Nurhossain Mollick",
+"PGT00246_Kabirul Mollah",
+"PGT00210_TANIYA KHATUN",
+"PGT00123_Sujauddin Ahamed",
+"PGT00335_Madhumita Dinda",
+"PGT00155_Lilufa Yeasmin",
+"PGT00339_Manjil Bhattacharya",
+"PGT00340_SK Riajuddin",
+"PGT00369_Sayanti Biswas",
+"PGT00391_Apu Mondal",
+"PGT00413_Rituparna Paul",
+"PGT00102_Dipana Majumdar",
+"PGT00104_Dipankar Debnath",
+"PGT00105_Sanjay Kumar Chowdhury",
+"PGT00115_Pritam Mitra",
+"PGT00071_Palash Mishra",
+"PGT00305_Rajdeep Pramanick",
+"PGT00306_Tanusree Jana",
+"PGT00315_Malay Pan",
+"PGT00336_Sumana Neogi",
+"SS002_Pradip Banerjee",
+"SS009_Bapi Sonkar",
+"SS002_Pradip Barui",
+"SS010_Meghnath Naiyar",
+"PGT00300_Arpita Laha Paul",
+"PGT00402_Rupsa Majumder",
+"PGT00113_Sk Akib Ahmed",
+"PGT00103_Md. Wakil",
+"PGT00111_Somenath Chatterjee",
+"PGT00101_Kunal Sengupta",
+"PGT00052_Amar Chand Gupta",
+"PGT00380_Sweta Dey",
+"PGT00378_Debanjan Chakraborty",
+"PGT00398_Kushal Das",
+"PGT00400_Ritu Biswas",
+"PGT00403_Sumana Sur",
+"PGT00418_Debarati Biswas",
+"PGT00419_Diya Chakraborty",
+"PGT00422_Debabrata Karmakar",
+"PGT00431_SUBRATA PATRA",
+"PGT00437_Falguni Bera",
+"PGT00436_Barna Parua",
+"PGT00439_Masruka Yesmin",
+"PGT00440_Senjuti Kundu",
+"PGT00447_Tushar Sarkar",
+"PGT00448_Bhaskar Basak",
+"PGT00454_Sultana Khatun",
+"PGT00455_Supriti Guchhait",
+"PGT00456_Sayani Pradhan",
+"PGT00457_Moumita Samanta",
+"PGT00458_Uma Bera",
+"PGT00460_Sk Mahitlal",
+"PGT00117_Swarup Das",
+"PGT00461_Sayani Sengupta",
+"PGT00463_Shreya Paul",
+"PGT00464_Tanusree Patra",
+"PGT00453_Shaikh Moinuddin",
+"PGT00465_Abnish Kumar",
+"PGT00466_Soumik Roy",
+"PGT00467_Rajes Pattanayek",
+"PGT00468_Somnath Pradhan",
+"PGT00469_Priti Bar",
+"PGT00470_Bablu Halder",
+"PGT00471_Souvik Biswas",
+"MT01_Ayushman Shaw",
+"TR002_Kuheli Pramanik",
+"TR003_Dipayan Chowdhury",
+"TR001_Shrabani Adhikari",
+"TR004_Jit Kumar Mondal",
+"PGT00200_Joyanta Debnath",
+"PGT00199_Avijit Das",
+"PGT00130_Shibu Bera",
+"PGT00106_Shariful Islam",
+"PGT00317_Pritika Roy",
+"PGT00333_KAKALI DAS",
+"PGT00332_SAYANTAN GHOSH",
+"PGT00357_Rupasree Basu",
+"PGT00351_Aditi Sarkar",
+"PGT00381_Abhijit Saha",
+"PGT00386_Utsab Maity",
+"PGT00388_Dipika Dinda",
+"PGT00389_Moumita Nayak",
+"PGT00397_Kaberi Sardar",
+"PGT00408_Tisa Manik",
+"PGT00207_JAYA RANI KHAN",
+"PGT00416_Manisha Ghorai",
+"PGT00417_Ahana Ghosh",
+"PGT00390_Lipi Das",
+"PGT00451_Mintu Barman",
+"PGT00240_Sourav Chakraborty",
+"PGT00198_Probir Mondal",
+"PGT00151_Subrata Dutta",
+"PGT00121_Sourav Dey",
+"PGT00124_Kalo Sona Parui",
+"PGT00160_Ritika Roy",
+"PGT00326_SOUMYADEEP DAS",
+"PGT00128_Bappa Laha",
+"PGT00141_Shibsankar Mondal",
+"PGT00319_Somnath Naskar",
+"PGT00337_Dipesh Maity",
+"PGT00352_Susmita Chatterjee",
+"PGT00368_Sayan Dey",
+"PGT00373_Priya Samanta",
+"PGT00374_Moumita Sau",
+"PGT00382_Arpita Sikder",
+"PGT00395_Rabindranath Jana",
+"PGT00404_Uday Kumar",
+"PGT00409_Piu Das",
+"PGT00410_Dwitoy Mondal",
+"PGT00420_Abhay Chandra Mahto",
+"PGT00421_Tanusree Roy",
+"PGT00423_Arpita Paul",
+"PGT00427_Tamajit Haldar",
+"PGT00432_Arnabrata Pramanik",
+"PGT00425_Dwarik Ranjan Sardar",
+"PGT00444_Sayani Paul",
+"PGT00445_Ritu Majumder",
+"PGT00449_Krishna Jaiswara",
+"PGT00452_Palash Maity",
+"PGT00459_Tanmay Jana",
+"PGT00328_SUJAY DALUI",
+"PGT00329_TRISHA DAS"
+];
+
+// 1. GLOBAL CONSTANT FOR TODAY
+const TODAY = new Date();
+
+
+/* ============================
+   Excel + Persistent Handle via IndexedDB
+   (Browser FileSystem Access API)
+   ============================ */
+
+/* Note: This update uses state.data as the single source of truth.
+   We deduplicate names on load and when adding. Excel writes are
+   produced from state.data (no repeated pushes). */
+
+let leaveFileHandle = null;      // FileSystemFileHandle persisted in IndexedDB
+let loadedFromFile = false;      // ensure we load the file once
+
+// IndexedDB helpers to store/retrieve the FileSystemHandle (structured clone)
+function idbPutHandle(handle) {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('leave-file-db', 1);
+    req.onupgradeneeded = e => {
+      const db = e.target.result;
+      if (!db.objectStoreNames.contains('files')) db.createObjectStore('files');
+    };
+    req.onsuccess = e => {
+      const db = e.target.result;
+      const tx = db.transaction('files', 'readwrite');
+      tx.objectStore('files').put(handle, 'leave-file');
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function idbGetHandle() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('leave-file-db', 1);
+    req.onupgradeneeded = e => {
+      const db = e.target.result;
+      if (!db.objectStoreNames.contains('files')) db.createObjectStore('files');
+    };
+    req.onsuccess = e => {
+      const db = e.target.result;
+      const tx = db.transaction('files', 'readonly');
+      const r = tx.objectStore('files').get('leave-file');
+      r.onsuccess = () => { db.close(); resolve(r.result || null); };
+      r.onerror = () => { db.close(); resolve(null); };
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+
+// Prompt user to pick a file handle (Save As) and persist it to IndexedDB
+async function getOrCreateHandle() {
+  if (!leaveFileHandle) {
+    try {
+      const stored = await idbGetHandle();
+      if (stored) {
+        leaveFileHandle = stored;
+      }
+    } catch (e) {
+      console.warn('IDB read failed', e);
+    }
+  }
+
+  if (!leaveFileHandle) {
+    leaveFileHandle = await window.showSaveFilePicker({
+      suggestedName: 'leaves.xlsx',
+      types: [{
+        description: 'Excel File',
+        accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] }
+      }]
+    });
+
+    try {
+      await idbPutHandle(leaveFileHandle);
+    } catch (e) {
+      console.warn('Could not persist handle to IDB', e);
+    }
+  }
+
+  return leaveFileHandle;
+}
+
+/* ============================
+   Storage (localStorage) + state
+   ============================ */
+
+const STORAGE_KEY = "leave-calendar-data";
+function loadData(){ try{ return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')}catch{return {}} }
+function saveData(d){ localStorage.setItem(STORAGE_KEY, JSON.stringify(d)) }
+
+let state = { date: new Date(), data: loadData() }; // state.data => { '2025-11-24': ['Amar','Somenath'] }
+
+/* ============================
+   Excel read/write (from/to state.data)
+   ============================ */
+
+async function loadExistingExcel() {
+  if (loadedFromFile) return;
+  if (!leaveFileHandle) return;
+
+  try {
+    const file = await leaveFileHandle.getFile();
+    const buffer = await file.arrayBuffer();
+    const workbook = XLSX.read(buffer, { type: 'array' });
+    const sheet = workbook.Sheets['Leaves'];
+    if (!sheet) { loadedFromFile = true; return; }
+
+    const rows = XLSX.utils.sheet_to_json(sheet, { header: 1 }); // 2D array
+    // rows[0] is header (Date, Name)
+    for (let i = 1; i < rows.length; i++) {
+      const r = rows[i];
+      if (!r || r.length < 2) continue;
+      let d = r[0];
+      if (d instanceof Date) d = d.toISOString().slice(0,10);
+      else d = String(d).trim();
+
+      let name = String(r[1]).trim();
+      if (!d || !name) continue;
+
+      const existing = state.data[d] || [];
+      // dedupe before pushing
+      if (!existing.includes(name)) {
+        existing.push(name);
+        state.data[d] = existing;
+      }
+    }
+    saveData(state.data);
+    loadedFromFile = true;
+  } catch (e) {
+    console.warn('Could not read existing Excel (permission/format/first-run):', e);
+    loadedFromFile = true;
+  }
+}
+
+// Write entire state.data to the workbook (reset sheet and write rows)
+async function writeAllToExcel() {
+  const handle = await getOrCreateHandle();
+  // Ensure we have loaded existing file once
+  if (!loadedFromFile) await loadExistingExcel();
+
+  // Build rows from state.data (sorted by date)
+  const rows = [['Date','Name']];
+  const keys = Object.keys(state.data).sort(); // ISO date strings sort lexicographically
+  for (const k of keys) {
+    const names = [...new Set(state.data[k] || [])]; // ensure unique
+    for (const n of names) {
+      rows.push([k, n]);
+    }
+  }
+
+  const sheet = XLSX.utils.aoa_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, sheet, 'Leaves');
+
+  const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  const writable = await handle.createWritable();
+  await writable.write(wbout);
+  await writable.close();
+}
+
+/* Save single leave entry: update state.data (dedupe) then write workbook */
+async function saveLeaveToXLSX(name, date) {
+  await getOrCreateHandle();
+  if (!loadedFromFile) await loadExistingExcel();
+
+  const arr = state.data[date] || [];
+  if (!arr.includes(name)) {
+    arr.push(name);
+    state.data[date] = arr;
+    saveData(state.data);
+  } else {
+    // already present — no need to push again
+    state.data[date] = arr;
+  }
+
+  await writeAllToExcel();
+  console.info('Saved leave', date, name);
+}
+
+/* ============================
+   Calendar UI
+   ============================ */
+
+const calendar = document.getElementById('calendar');
+const monthTitle = document.getElementById('monthTitle');
+const modalRoot = document.getElementById('modalRoot');
+
+function ymd(d) { return d.toISOString().slice(0,10); }
+function daysInMonth(y,m){ return new Date(y,m+1,0).getDate(); }
+
+function render() {
+  calendar.innerHTML = '';
+  const weekdays = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  weekdays.forEach(w => { let e = document.createElement('div'); e.className='weekday'; e.textContent = w; calendar.appendChild(e); });
+
+  let d = state.date;
+  monthTitle.textContent = d.toLocaleString('default',{month:'long',year:'numeric'});
+
+  let first = new Date(d.getFullYear(), d.getMonth(), 1);
+  let start = first.getDay();
+  let total = daysInMonth(d.getFullYear(), d.getMonth());
+  let cells = Math.ceil((start + total) / 7) * 7;
+  
+  // Timer to handle the single-click vs. double-click logic
+  let clickTimer = null;
+  const delay = 300; // time in ms to wait to see if a second click follows
+
+  for (let i = 0; i < cells; i++) {
+    let cell = document.createElement('div'); cell.className = 'day';
+    let daynum = i - start + 1;
+    if (daynum < 1 || daynum > total) { cell.classList.add('out'); calendar.appendChild(cell); continue; }
+
+    let dateObj = new Date(d.getFullYear(), d.getMonth(), daynum);
+    let key = ymd(dateObj);
+
+    let dateDiv = document.createElement('div'); dateDiv.className = 'date'; dateDiv.textContent = daynum;
+    cell.appendChild(dateDiv);
+
+    // Get the unique list of names and the count
+    const names = [...new Set(state.data[key] || [])];
+    const leaveCount = names.length; 
+
+    // --- Employee Count Display ---
+    let countDiv = document.createElement('div');
+    countDiv.className = 'leave-count';
+    countDiv.textContent = `On Leave: ${leaveCount}`;
+    cell.appendChild(countDiv);
+    // --- END NEW ---
+
+    // 2. CHECK AND APPLY 'today' CLASS UNCONDITIONALLY
+    if (dateObj.getFullYear() === TODAY.getFullYear() && 
+        dateObj.getMonth() === TODAY.getMonth() && 
+        dateObj.getDate() === TODAY.getDate()) {
+        cell.classList.add('today');
+    }
+
+    // Check if there's leave for the day to apply styling
+    if (leaveCount > 0) cell.classList.add('has-leave');
+
+    // NOTE: Employee names/badges are hidden via CSS/not created.
+
+    // Combined click handler to manage single/double click
+    cell.onclick = () => {
+        if (clickTimer) {
+            // Second click received: This is a DOUBLE CLICK
+            clearTimeout(clickTimer);
+            clickTimer = null;
+            openEditModal(key, dateObj);
+        } else {
+            // First click received: Start a timer for a potential single click
+            clickTimer = setTimeout(() => {
+                clickTimer = null;
+                openViewModal(key, dateObj); // Execute single-click action
+            }, delay);
+        }
+    };
+    
+    calendar.appendChild(cell);
+  }
+}
+
+/* ============================
+   Modal Functions (View & Edit)
+   ============================ */
+
+// Function to create the basic modal structure (used by both view and edit)
+function createModal(dateObj, title) {
+    modalRoot.style.display = 'block';
+    modalRoot.innerHTML = '';
+    let back = document.createElement('div'); back.className = 'modal-backdrop';
+    let mod = document.createElement('div'); mod.className = 'modal';
+
+    let h = document.createElement('h3'); h.textContent = title + ' for ' + dateObj.toDateString(); mod.appendChild(h);
+
+    let list = document.createElement('div'); list.className = 'list';
+    mod.appendChild(list);
+
+    back.appendChild(mod);
+    modalRoot.appendChild(back);
+    back.onclick = (e) => { if (e.target === back) closeModal(); };
+
+    return { mod, list };
+}
+
+function closeModal() { modalRoot.style.display = 'none'; modalRoot.innerHTML = ''; }
+
+
+/* Modal: View Only (single click) */
+function openViewModal(key, dateObj) {
+  const { mod, list } = createModal(dateObj, 'View Leaves');
+  let arr = [...new Set(state.data[key] || [])]; // use unique copy
+
+  if (arr.length === 0) {
+      let msg = document.createElement('div'); msg.textContent = 'No leaves recorded for this day.'; list.appendChild(msg);
+  } else {
+      arr.forEach(n => {
+          let row = document.createElement('div'); row.className = 'person-row';
+          let nameSpan = document.createElement('span'); nameSpan.textContent = n;
+          row.appendChild(nameSpan);
+          list.appendChild(row);
+      });
+  }
+  
+  // Close button only
+  let actions = document.createElement('div'); actions.className = 'actions';
+  let close = document.createElement('button'); close.className = 'btn ghost'; close.textContent = 'Close'; close.onclick = closeModal;
+  actions.appendChild(close);
+  mod.appendChild(actions);
+}
+
+/* Modal: Add/Edit (double click) */
+async function openEditModal(key, dateObj) {
+  const { mod, list } = createModal(dateObj, 'Edit Leaves');
+  let arr = [...new Set(state.data[key] || [])]; // use unique copy
+  
+  const refreshList = () => {
+    list.innerHTML = '';
+    arr = [...new Set(state.data[key] || [])];
+    arr.forEach((n) => {
+      let row = document.createElement('div'); row.className = 'person-row';
+      let nameSpan = document.createElement('span'); nameSpan.textContent = n;
+      row.appendChild(nameSpan);
+
+      let rm = document.createElement('button'); rm.className = 'btn ghost'; rm.textContent = 'Remove';
+      rm.onclick = async () => {
+        // remove from state.data
+        const cur = state.data[key] || [];
+        const idx = cur.indexOf(n);
+        if (idx !== -1) cur.splice(idx, 1);
+        if (cur.length === 0) delete state.data[key];
+        else state.data[key] = cur;
+        saveData(state.data);
+
+        // write Excel from state.data
+        try { await writeAllToExcel(); } catch (e) { console.warn('Could not write after remove', e); }
+        closeModal(); render(); openEditModal(key, dateObj); // Reopen modal to show change
+      };
+      row.appendChild(rm);
+      list.appendChild(row);
+    });
+
+    if (arr.length === 0) {
+      let msg = document.createElement('div'); msg.textContent = 'No leaves recorded. Use the input below to add one.'; list.appendChild(msg);
+    }
+  }
+
+  refreshList();
+
+
+// AUTOCOMPLETE INPUT
+let add = document.createElement('input');
+add.type = "text";
+add.placeholder = "Search employee to add...";
+add.className = "autocomplete-input";
+
+let dropdown = document.createElement("div");
+dropdown.className = "autocomplete-dropdown";
+dropdown.style.display = "none";
+
+add.oninput = () => {
+  let txt = add.value.toLowerCase();
+  dropdown.innerHTML = "";
+
+  if (!txt) {
+    dropdown.style.display = "none";
+    return;
+  }
+
+  let matches = EMPLOYEES.filter(n => n.toLowerCase().includes(txt)).slice(0, 20);
+
+  matches.forEach(name => {
+    let item = document.createElement("div");
+    item.className = "autocomplete-item";
+    item.textContent = name;
+    item.onclick = () => {
+      add.value = name;
+      dropdown.style.display = "none";
+    };
+    dropdown.appendChild(item);
+  });
+
+  dropdown.style.display = matches.length ? "block" : "none";
+};
+
+mod.appendChild(add);
+mod.appendChild(dropdown);
+
+  let actions = document.createElement('div'); actions.className = 'actions';
+  let addBtn = document.createElement('button'); addBtn.className = 'btn'; addBtn.textContent = 'Add Employee';
+
+  addBtn.onclick = async () => {
+    let v = add.value.trim();
+    if (!v) return;
+    // dedupe before adding
+    const cur = state.data[key] || [];
+    if (!cur.includes(v)) {
+      cur.push(v);
+      state.data[key] = cur;
+      saveData(state.data);
+      try {
+        await saveLeaveToXLSX(v, key);
+      } catch (e) {
+        alert('Could not save to Excel: ' + (e && e.message ? e.message : e));
+        console.error(e);
+      }
+    } else {
+      // already exists; just ensure Excel and state are in sync
+      try { await writeAllToExcel(); } catch (e) { console.warn(e); }
+    }
+
+    add.value = '';
+    closeModal(); render(); openEditModal(key, dateObj); // Reopen modal to show change
+  };
+
+  let close = document.createElement('button'); close.className = 'btn ghost'; close.textContent = 'Close'; close.onclick = closeModal;
+
+  actions.appendChild(addBtn);
+  actions.appendChild(close);
+  mod.appendChild(actions);
+
+  setTimeout(()=> add.focus(), 120);
+}
+
+
+document.getElementById('prev').onclick = () => { state.date = new Date(state.date.getFullYear(), state.date.getMonth()-1, 1); render(); };
+document.getElementById('next').onclick = () => { state.date = new Date(state.date.getFullYear(), state.date.getMonth()+1, 1); render(); };
+
+let todayToggle = false;
+document.getElementById('todayBtn').onclick = () => {
+  if (!todayToggle) {
+    state.date = new Date();
+    render();
+    todayToggle = true;
+    document.getElementById('todayBtn').textContent = 'Refresh';
+  } else {
+    location.reload();
+  }
+};
+
+/* Init: try to load stored handle and existing workbook, then render */
+(async function init() {
+  try {
+    const h = await idbGetHandle();
+    if (h) {
+      leaveFileHandle = h;
+      await loadExistingExcel();
+    }
+  } catch (e) {
+    console.warn('Init: could not auto-load handle', e);
+  } finally {
+    render();
+  }
+})();
+</script>
+
+</body>
+</html>
